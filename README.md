@@ -23,11 +23,18 @@ PASS/FAIL line per step; add `ADMIN_USER`/`ADMIN_PASS` in the environment to inc
 `npm run verify:bootstrap` boots against `DATABASE_URL` and checks /api/health, the catalog, the scale solver and
 BOM on the fixture, a full fixture session, the owner cookie, the quote path, admin auth and the embed headers.
 
+## Deploy on Render
+
+`render.yaml` is a Blueprint for one free web service and one free Postgres. The schema, the tenant and the shutter catalog
+are created on first boot. Two values are typed into the Render dashboard: `GOOGLE_MAPS_API_KEY` and `GEMINI_API_KEY`.
+Cloudinary and Postmark are optional: without them images are kept in Postgres and quotes are stored but not emailed.
+A push to the `render-deploy` branch redeploys the service. `.replit` still describes the separate Replit deployment.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `server.js` / `.replit` | Express bootstrap, tenant resolver, CSP frame-ancestors, /api/health · Replit run + deployment config |
+| `server.js` / `render.yaml` / `.replit` | Express bootstrap, tenant resolver, CSP frame-ancestors, /api/health · Render and Replit deployment config |
 | `store-pg.js` / `migrate.js` | pool + additive boot-time schema |
 | `lib/` | tenant resolver, admin auth, session-owner cookie, rate limit, helpers |
 | `routes/funnel.js` | pipeline orchestrator (stages write artifacts + session status) |

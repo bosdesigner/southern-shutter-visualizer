@@ -6,7 +6,6 @@ require('../lib/env');
 process.env.DEV_FIXTURES = '1'; process.env.NODE_ENV = 'development';
 process.env.ADMIN_USER = process.env.ADMIN_USER || 'verify'; process.env.ADMIN_PASS = process.env.ADMIN_PASS || 'verify-pass';
 const assert = require('assert');
-const { execFileSync } = require('child_process');
 const path = require('path');
 const store = require('../store-pg');
 const { app, boot } = require('../server');
@@ -18,7 +17,6 @@ const results = [];
 const check = (name, fn) => Promise.resolve().then(fn).then(() => results.push(['PASS', name])).catch((e) => results.push(['FAIL', name + ' — ' + e.message]));
 
 (async () => {
-  execFileSync('node', [path.join(__dirname, 'seed-catalog.js')], { stdio: 'inherit' });
   await boot({ listen: false });
   const server = app.listen(0);
   const port = server.address().port, base = `http://127.0.0.1:${port}`;
@@ -65,6 +63,20 @@ const check = (name, fn) => Promise.resolve().then(fn).then(() => results.push([
     assert.equal(st.session.status, 'ready', 'status ' + st.session.status + ' ' + st.session.error);
     assert.equal(st.renders.length, 4); assert.ok(st.renders.every((r) => r.status === 'fixture' && r.panels === (r.style === 'bahama' ? 7 : 14)), JSON.stringify(st.renders.map((r) => [r.style, r.status, r.panels])));
     assert.equal(st.assessment.scale_source, 'front_door'); assert.equal(st.options.styles.length, 6); assert.equal(st.options.materials.length, 2);
+  });
+  await check('inline images are served by the app, and only under their own session', async () => {
+    const st = (await j(`/api/session/${sid}/status`)).body;
+    for (const u of [st.renders[0].url, st.shots[0].url]) {
+      assert.ok(u.startsWith(`/api/session/${sid}/image/`), u);
+      const r = await fetch(base + u); assert.equal(r.status, 200); assert.ok(/^image\//.test(r.headers.get('content-type'))); assert.ok((await r.arrayBuffer()).byteLength > 100);
+      assert.equal((await fetch(base + u.replace(sid, '00000000-0000-4000-8000-000000000000'))).status, 404);
+    }
+  });
+  await check('a rejected Cloudinary key keeps the image inline instead of failing', async () => {
+    const realFetch = global.fetch; process.env.CLOUDINARY_URL = 'cloudinary://bad:bad@nowhere';
+    global.fetch = async () => ({ json: async () => ({ error: { message: 'Invalid api_key' } }) });
+    try { const up = await require('../services/cloudinary').uploadImage('data:image/png;base64,AAAA', 'x'); assert.equal(up.secure_url, 'data:image/png;base64,AAAA'); assert.equal(up.public_id, null); }
+    finally { global.fetch = realFetch; delete process.env.CLOUDINARY_URL; }
   });
   await check('style change renders (bahama -> 7 singles) and is cached on repeat', async () => {
     const a = await j(`/api/session/${sid}/render`, { method: 'POST', body: JSON.stringify({ style: 'bahama', color: 'white', material: 'exterior-composite' }) });

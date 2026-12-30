@@ -8,11 +8,9 @@ const store = require('../store-pg');
 const cloudinary = require('../services/cloudinary');
 const DIR = path.join(__dirname, '..', 'data', 'catalog');
 const read = (f) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
-const tenantId = (process.argv.indexOf('--tenant') > -1 ? process.argv[process.argv.indexOf('--tenant') + 1] : 'ssc');
 
-async function main() {
-  await store.init();
-  await store.seedTenants(require('../config/tenants.seed.json'));
+// Idempotent upserts; expects the schema and tenants to exist. Also called at boot when the catalog is empty.
+async function seedCatalog(tenantId = 'ssc') {
   const counts = { material_lines: 0, styles: 0, grades: 0, variants: 0, colors: 0, sizing_rules: 0, assets: 0 };
 
   for (const m of read('material_lines.json')) {
@@ -80,11 +78,19 @@ async function main() {
       counts.assets++;
     }
   }
-  console.log('[seed-catalog]', JSON.stringify(counts));
+  return counts;
+}
+
+async function main() {
+  await store.init();
+  await store.seedTenants(require('../config/tenants.seed.json'));
+  const i = process.argv.indexOf('--tenant');
+  console.log('[seed-catalog]', JSON.stringify(await seedCatalog(i > -1 ? process.argv[i + 1] : 'ssc')));
   const report = await store.many(`SELECT s.name AS style, count(DISTINCT v.material_line_id)::int AS lines, count(v.id)::int AS variants,
     (SELECT count(*)::int FROM assets a JOIN variants vv ON vv.id = a.variant_id JOIN grades gg ON gg.id = vv.grade_id WHERE gg.style_id = s.id AND a.is_reference) AS reference_assets
     FROM styles s JOIN grades g ON g.style_id = s.id JOIN variants v ON v.grade_id = g.id GROUP BY s.id, s.name, s.sort ORDER BY s.sort`);
   console.table(report);
   await store.pool.end();
 }
-main().catch((e) => { console.error('[seed-catalog] failed:', e.stack || e.message); process.exit(1); });
+if (require.main === module) main().catch((e) => { console.error('[seed-catalog] failed:', e.stack || e.message); process.exit(1); });
+module.exports = { seedCatalog };

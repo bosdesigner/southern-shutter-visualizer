@@ -1,5 +1,5 @@
 // server.js — Express bootstrap for the Southern Shutter visualizer.
-// Express/EJS/Node 20 on Replit (Autoscale), Replit Postgres via pg. Host-header tenant resolution on every request.
+// Express/EJS/Node 20 on Render (render.yaml) or Replit (.replit), Postgres via pg. Host-header tenant resolution on every request.
 require('./lib/env');
 const path = require('path');
 const express = require('express');
@@ -64,6 +64,9 @@ app.use((err, req, res, next) => {
 async function boot({ listen = true } = {}) {
   const n = await store.init();
   const t = await store.seedTenants(require('./config/tenants.seed.json'));
+  // A fresh database has no styles or colors, and the pipeline cannot render without them.
+  if (!(await store.one('SELECT 1 FROM styles LIMIT 1')) || !(await store.one('SELECT 1 FROM variants LIMIT 1')))
+    console.log('[boot] catalog empty, seeded', JSON.stringify(await require('./scripts/seed-catalog').seedCatalog()));
   await tenant.load();
   console.log(`[boot] schema ok (${n} statements), ${t} tenant(s) seeded`);
   for (const [k, label] of [['GOOGLE_MAPS_API_KEY', 'Street View / Places (or GOOGLE_STREETVIEW_API_KEY)'], ['GEMINI_API_KEY', 'Gemini'], ['CLOUDINARY_URL', 'Cloudinary'], ['POSTMARK_SERVER_TOKEN', 'Postmark']])

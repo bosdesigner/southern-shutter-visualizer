@@ -1,0 +1,35 @@
+# Render Blueprint: one free web service + one free Postgres. Nothing here is billed.
+# Free limits: the web service sleeps after 15 idle minutes (about a minute to wake), and the database expires
+# 30 days after creation. Change both plans to paid ones before this becomes more than a demo.
+# sync:false values are typed into the Render dashboard by the account owner, never here.
+# Postmark is left out on purpose, so quote requests are stored and nothing is emailed.
+# Cloudinary is left out on purpose, so images live in Postgres and are served by the app.
+services:
+  - type: web
+    name: southern-shutter-visualizer
+    runtime: node
+    plan: free
+    region: ohio
+    branch: render-deploy
+    autoDeployTrigger: commit
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: southern-shutter-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+databases:
+  - name: southern-shutter-db
+    plan: free
+    region: ohio
+    postgresMajorVersion: "16"

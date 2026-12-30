@@ -18,7 +18,17 @@ function sign(params, secret) {
 }
 
 // file: data URI or https URL (Cloudinary fetches remote URLs itself). Returns { public_id, secure_url, width, height }.
+// A rejected key or an outage must not cost the homeowner their session: fall back to keeping the image inline, exactly
+// as if Cloudinary were unconfigured, and say so in the log.
 async function uploadImage(file, folder, opts = {}) {
+  try { return await upload(file, folder, opts); }
+  catch (e) {
+    console.error('[cloudinary] upload failed, keeping the image inline:', e.message);
+    return { public_id: null, secure_url: file, width: opts.width || null, height: opts.height || null, local: true };
+  }
+}
+
+async function upload(file, folder, opts = {}) {
   const c = cfg();
   if (!c) {
     if (!warned) { warned = true; console.warn('[cloudinary] CLOUDINARY_URL unset — storing images inline in Postgres (fine for a soft launch, not for volume)'); }

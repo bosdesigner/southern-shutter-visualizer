@@ -46,7 +46,7 @@ const ok = (c, m) => { if (!c) throw new Error(m); };
     return `${readyRenders.length} render(s): ${readyRenders.map((x) => `${x.style}${x.qa_score != null ? ' qa ' + Number(x.qa_score).toFixed(2) : ''} ${x.panels}p`).join(', ')}${failed.length ? `; FAILED: ${failed.map((x) => x.style).join(', ')}` : ''}`;
   });
   if (!ready) { console.log('       (pipeline did not reach ready — skipping render, quote and admin steps; fix the cause above and re-run)'); return finish(); }
-  await step('a render image URL is fetchable', async () => { ok(readyRenders.length, 'no renders'); const u = readyRenders[0].url; if (/^data:/.test(u)) return 'inline data URI (Cloudinary not configured)'; const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); ok(r.ok, `render fetch ${r.status}`); return u.split('/').slice(2, 3)[0]; });
+  await step('a render image URL is fetchable', async () => { ok(readyRenders.length, 'no renders'); const u = readyRenders[0].url; if (/^data:/.test(u)) return 'inline data URI (Cloudinary not configured)'; const r = await fetch(new URL(u, base), { signal: AbortSignal.timeout(20000) }); ok(r.ok, `render fetch ${r.status}`); return u.startsWith('/') ? 'served by the app' : new URL(u).host; });
   await step('style change renders (bahama · white) and repeats from cache', async () => {
     const a = await j(`/api/session/${sid}/render`, { style: 'bahama', color: 'white', material: 'exterior-wood' }); ok(a.status === 200 && a.data.ok, `status ${a.status}: ${a.text.slice(0, 160)}`);
     ok(a.data.render.status !== 'failed', `render failed: ${a.data.render.error}`);

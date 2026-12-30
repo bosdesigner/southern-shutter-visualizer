@@ -32,11 +32,21 @@ r.post('/session', rateLimit({ max: 20 }), wrap(async (req, res) => {
   res.json({ ok: true, id: s.id, url: `${baseUrl(req)}/r/${s.id}${res.locals.embedMode || req.body.embed ? '?embed=1' : ''}` });
 }));
 
+// Images kept inline in Postgres (no Cloudinary) are served from here, so the polled status stays small.
+const imageUrl = (kind, t) => `CASE WHEN ${t}secure_url LIKE 'data:%' THEN '/api/session/' || ${t}session_id || '/image/${kind}/' || ${t}id ELSE ${t}secure_url END`;
+r.get('/session/:id/image/:kind/:imageId', wrap(async (req, res) => {
+  const table = { shot: 'streetview_shots', render: 'renders' }[req.params.kind];
+  const row = table && await store.one(`SELECT i.secure_url FROM ${table} i JOIN sessions s ON s.id = i.session_id WHERE i.id = $1 AND s.id::text = $2 AND s.tenant_id = $3`, [req.params.imageId, req.params.id, req.tenant.id]);
+  const m = row && String(row.secure_url || '').match(/^data:(image\/(?:jpeg|png|webp|svg\+xml));base64,(.+)$/);
+  if (!m) return res.status(404).json({ ok: false, error: 'not_found' });
+  res.set({ 'Content-Type': m[1], 'Cache-Control': 'private, max-age=86400, immutable', 'X-Content-Type-Options': 'nosniff' }).send(Buffer.from(m[2], 'base64'));
+}));
+
 r.get('/session/:id/status', wrap(async (req, res) => {
   const s = await store.one('SELECT id, status, error, address, style_id, color_id, material_line_id, created_at FROM sessions WHERE id = $1 AND tenant_id = $2', [req.params.id, req.tenant.id]);
   if (!s) return res.status(404).json({ ok: false, error: 'not_found' });
-  const shots = await store.many('SELECT id, heading, secure_url AS url, chosen FROM streetview_shots WHERE session_id = $1 ORDER BY heading', [s.id]);
-  const renders = await store.many(`SELECT r.id, r.status, r.secure_url AS url, r.qa_score, st.slug AS style, st.name AS style_name, c.slug AS color, c.name AS color_name,
+  const shots = await store.many(`SELECT id, heading, ${imageUrl('shot', '')} AS url, chosen FROM streetview_shots WHERE session_id = $1 ORDER BY heading`, [s.id]);
+  const renders = await store.many(`SELECT r.id, r.status, ${imageUrl('render', 'r.')} AS url, r.qa_score, st.slug AS style, st.name AS style_name, c.slug AS color, c.name AS color_name,
       m.slug AS material, b.pair_count, b.single_count, b.sqft, b.lines
       FROM renders r JOIN styles st ON st.id = r.style_id JOIN colors c ON c.id = r.color_id JOIN boms b ON b.id = r.bom_id
       JOIN material_lines m ON m.id = b.material_line_id WHERE r.session_id = $1 ORDER BY r.created_at`, [s.id]);
@@ -64,7 +74,7 @@ r.post('/session/:id/render', requireOwner, rateLimit({ max: 12 }), wrap(async (
   const d = req.site.defaults || {};
   const render = await funnel.renderStyle(s.id, { styleSlug: clean(req.body.style, 40) || d.style, materialSlug: clean(req.body.material, 40) || d.materialLine || 'exterior-wood', colorSlug: clean(req.body.color, 40) || d.color || 'black' });
   await store.logEvent(s.id, 'style_changed', { style: req.body.style, color: req.body.color, material: req.body.material, render: render.id });
-  res.json({ ok: true, render: { id: render.id, status: render.status, url: render.secure_url, qa_score: render.qa_score, error: render.error } });
+  res.json({ ok: true, render: { id: render.id, status: render.status, url: /^data:/.test(render.secure_url || '') ? `/api/session/${s.id}/image/render/${render.id}` : render.secure_url, qa_score: render.qa_score, error: render.error } });
 }));
 
 // Lead gate -> quote email to the tenant's sales inbox + confirmation to the homeowner.
